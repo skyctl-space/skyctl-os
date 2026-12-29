@@ -63,7 +63,16 @@ skyctl_version=$SKYCTL_VERSION
 skyctl_os_commit=${SKYCTL_OS_COMMIT:-unknown}
 REL
 
+# systemd-rfkill restores the saved radio state at every boot. A saved "wlan blocked" state in the image kept Wi-Fi off on a box whose
+# Nightbase hotspot is handed to SkyCtl (nothing else unblocks it). Ship none: Nightbase's radio service unblocks Wi-Fi once the seed gives a country.
+rm -f "$R"/var/lib/systemd/rfkill/*wlan*
+
 echo "== checks inside the root"
+# no blocked wlan rfkill state may ship in the image (a state file whose content is 1 is a block)
+for f in "$R"/var/lib/systemd/rfkill/*wlan*; do
+    [ -e "$f" ] || continue
+    if [ "$(tr -d '[:space:]' < "$f")" != 0 ]; then echo "the image ships a blocked Wi-Fi rfkill state: $f" >&2; exit 1; fi
+done
 in_root dpkg -s skyctl | grep -E '^(Status|Version):'
 for u in skyctl.service skyctl-stack.service ssh.service NetworkManager.service avahi-daemon.service bluetooth.service; do
     in_root systemctl is-enabled "$u" >/dev/null || { echo "$u is not enabled" >&2; exit 1; }
