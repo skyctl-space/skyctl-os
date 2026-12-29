@@ -34,6 +34,17 @@ service unit gives the unprivileged `skyctl` account `CAP_NET_BIND_SERVICE`. See
 
 - [2026-12-29, ASIAIR Plus (CM4), v0.1.0-beta.1](docs/field-tests/2026-12-29-cm4-beta1.md): the first run on a real box.
 
+## Where captures go
+
+SkyCtl's default capture folder on SkyCtl OS is **`/srv/data/skyctl`** on Nightbase's data partition (the large
+one), not `/var/lib/skyctl/captures` on the small root. `build/rootfs/` is copied over the root: the drop-in
+`/etc/systemd/system/skyctl.service.d/10-data.conf` lists `/etc/skyctl-os/skyctl.env` as a second `EnvironmentFile=`
+(an `EnvironmentFile=` beats `Environment=`, and a later one beats an earlier one, so it wins over the package's
+`/etc/default/skyctl`, which is not edited and survives upgrades), mounts after `nightbase-data.service` and makes the
+folder (owner `skyctl`, group `astro`, setgid, group-writable, for file sharing). A capture drive chosen in the SkyCtl
+page still takes precedence. `build/check_data.py` fails the build when the effective value is anything else; the
+unit tests run the same check on a fake root.
+
 ## Credits
 
 The ASIAIR Plus work in the SkyCtl projects builds on what **Joey Troy**
