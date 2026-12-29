@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: MIT
+[Unit]
+Description=SkyCtl OS: one ready beep when SkyCtl answers (boxes with a buzzer; a no-op elsewhere)
+After=skyctl.service
+Wants=skyctl.service
+ConditionFileIsExecutable=/usr/bin/nightbase-beep
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/skyctl-os/ready-beep
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target

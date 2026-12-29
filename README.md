@@ -34,6 +34,16 @@ service unit gives the unprivileged `skyctl` account `CAP_NET_BIND_SERVICE`. See
 
 - [2026-12-29, ASIAIR Plus (CM4), v0.1.0-beta.1](docs/field-tests/2026-12-29-cm4-beta1.md): the first run on a real box.
 
+## The ready beep
+
+On a box with a buzzer (the ASIAIR Plus CM4) the layer beeps once per boot, when SkyCtl
+answers: `skyctl-ready-beep.service` waits up to 120 s for `skyctl.service` and
+`http://localhost:8080/api/status`, then runs Nightbase's `nightbase-beep ready`. Nightbase's own
+boot beep (`nightbase-beep-ready.service`, which beeps at `multi-user.target`) is masked in this
+layer so there is one beep. With a Nightbase that has no `nightbase-beep` yet, or on a box without a
+buzzer, nothing happens. Turn it off: `echo false | sudo tee /etc/nightbase/buzzer.enabled`.
+Not run on hardware; the buzzer pin and type are unverified (Nightbase `docs/buzzer.md`).
+
 ## Where captures go
 
 SkyCtl's default capture folder on SkyCtl OS is **`/srv/data/skyctl`** on Nightbase's data partition (the large
