@@ -1,0 +1,159 @@
+# SPDX-License-Identifier: MIT
+name: Release
+
+# A pushed tag `vX.Y.Z` (or `vX.Y.Z-beta.N`, a pre-release) builds SkyCtl OS for SkyCtl Imager on the
+# Nightbase release pinned in build/nightbase.pin, and creates the GitHub release. A manual run
+# (workflow_dispatch) is a DRY RUN: the same build, the assets kept only as workflow artifacts, no
+# release, no tag, no draft; it layers on the artifact of a Nightbase dry run (input nightbase_run)
+# because no Nightbase release is needed for it. Tags are pushed only on the owner's word.
+#
+# Built: the rpi flavour (asiair-plus-cm4, raspberry-pi). Not built: asiair-plus-rk3568, which
+# Nightbase does not release yet (no bundle to layer on).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      nightbase_run:
+        description: "Run id of a Nightbase dry run (its release-assets artifact is layered on)"
+        required: true
+        type: string
+      tag:
+        description: "Pretend tag for the dry run (default: v0.0.0-dryrun)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version and tag
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: v
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag=$GITHUB_REF_NAME
+            . build/nightbase.pin
+            [ -n "$NIGHTBASE_TAG" ] || { echo "build/nightbase.pin pins no Nightbase release" >&2; exit 1; }
+          else
+            tag=${INPUT_TAG:-v0.0.0-dryrun}
+          fi
+          kind=$(python3 build/release.py check-tag "$tag" -)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$kind" = prerelease ]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+          echo "tag $tag ($kind)"
+
+  build:
+    name: SkyCtl OS (rpi / ${{ matrix.box }})
+    needs: version
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        box: [asiair-plus-cm4, raspberry-pi]
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Disk space before
+        run: df -h /
+      - name: Fetch Nightbase (pinned tag, SHA-256 checked; a dry run takes a dry-run artifact)
+        env:
+          NIGHTBASE_DRYRUN_RUN: ${{ inputs.nightbase_run }}
+        run: build/fetch-nightbase.sh "${{ matrix.box }}" nightbase-bundle
+      - name: Layer SkyCtl on it
+        env:
+          SKYCTL_OS_COMMIT: ${{ github.sha }}
+        run: build/layer.sh nightbase-bundle out
+      - name: Make the release bundle (a .tar with manifest.json and the image) and read it back
+        run: |
+          rm -rf nightbase-bundle
+          python3 build/release.py bundle out bundle
+          python3 build/release.py verify bundle
+          ls -l bundle
+          df -h /
+      - name: Keep the bundle for the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle-${{ matrix.box }}
+          path: bundle/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  assemble:
+    name: Assets, SHA256SUMS and notes
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bundle-*
+          path: assets
+          merge-multiple: true
+      - name: SHA256SUMS and release notes
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          . build/pins.env
+          . build/nightbase.pin
+          {
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "SkyCtl OS: SkyCtl \`$SKYCTL_VERSION_DEFAULT\` from $SKYCTL_APT_URL layered on Nightbase \`$NIGHTBASE_TAG\`."
+            else
+              echo "DRY RUN (not a release): SkyCtl \`$SKYCTL_VERSION_DEFAULT\` layered on a Nightbase dry-run artifact."
+            fi
+            [ ! -f "docs/release-notes/$TAG.md" ] || { echo; cat "docs/release-notes/$TAG.md"; }
+          } > extra.md
+          python3 build/release.py verify assets
+          python3 build/release.py assemble assets --tag "$TAG" --commit "$GITHUB_SHA" --repo "$GITHUB_REPOSITORY" --notes-extra extra.md
+          (cd assets && sha256sum -c SHA256SUMS)
+          ls -l assets
+          { echo "### Assets for $TAG"; echo '```'; cat assets/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: The assets, as they would be released (a dry run ends here)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: assets/
+          compression-level: 0
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 7 || 1 }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, assemble]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --title "$TAG" --notes-file assets/RELEASE_NOTES.md)
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease --latest=false); fi
+          files=()
+          for f in assets/*; do [ "$(basename "$f")" = RELEASE_NOTES.md ] || files+=("$f"); done
+          gh release create "$TAG" "${flags[@]}" "${files[@]}"
