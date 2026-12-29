@@ -30,6 +30,10 @@ This needs nothing from the image: SkyCtl listens on both ports by default (when
 service unit gives the unprivileged `skyctl` account `CAP_NET_BIND_SERVICE`. Seen on a real CM4 running beta.1:
 `ss -ltn` shows `0.0.0.0:80` and `0.0.0.0:8080`. The hotspot address is `http://10.42.0.1`.
 
+## Field tests
+
+- [2026-12-29, ASIAIR Plus (CM4), v0.1.0-beta.1](docs/field-tests/2026-12-29-cm4-beta1.md): the first run on a real box.
+
 ## Credits
 
 The ASIAIR Plus work in the SkyCtl projects builds on what **Joey Troy**
