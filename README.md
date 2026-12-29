@@ -23,6 +23,13 @@ apt lists), writes the partition back and writes a bundle of the same format wit
 Imager writes it like the base. Services are enabled, never started. Test:
 `python3 -m unittest discover -s tests`.
 
+## Where to open it
+
+A SkyCtl OS box answers at **`http://<name>.local`** (port 80) and also on `http://<name>.local:8080` (old links).
+This needs nothing from the image: SkyCtl listens on both ports by default (when `SKYCTL_BIND` is not set) and its
+service unit gives the unprivileged `skyctl` account `CAP_NET_BIND_SERVICE`. Seen on a real CM4 running beta.1:
+`ss -ltn` shows `0.0.0.0:80` and `0.0.0.0:8080`. The hotspot address is `http://10.42.0.1`.
+
 ## Credits
 
 The ASIAIR Plus work in the SkyCtl projects builds on what **Joey Troy**
