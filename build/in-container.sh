@@ -51,8 +51,12 @@ in_root apt-get -o Acquire::Retries=5 update
 in_root apt-get -o Acquire::Retries=5 install -y --no-install-recommends "skyctl=$SKYCTL_VERSION" pciutils
 
 echo "== the layer: captures on the data partition (drop-in + env file; the package's files are not edited)"
-cp -a /work/rootfs/. $R/
+# Not "cp -a": it copies the owner of the files it came from (the user who built the image, uid 1000 on a CI runner), also onto
+# the folders that exist already, and "/", "/etc" and "/etc/systemd" ended up owned by the first login user (beta.2).
+# The overlay goes in as root's, with explicit modes, and a folder that exists keeps what it has.
+tar -C /work/rootfs --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' -cf - . | tar -C $R --no-same-owner -xpf - --no-overwrite-dir
 python3 /work/check_data.py $R
+python3 /work/check_owners.py --dir $R
 
 echo "== the layer: one ready beep, when SkyCtl answers (Nightbase's own boot beep is masked by the overlay)"
 in_root systemctl enable skyctl-ready-beep.service
@@ -107,6 +111,7 @@ find $R/usr/lib/nightbase -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/nu
 rm -f "${R:?}/var/cache/ldconfig/aux-cache"
 # the server must not have started: no state, no account other than the package's
 test ! -d $R/var/lib/skyctl/captures/.. || true
+python3 /work/check_owners.py --dir $R
 cleanup; trap - EXIT
 e2fsck -fn /work/root.img >/dev/null
 
