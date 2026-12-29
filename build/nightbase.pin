@@ -3,6 +3,6 @@
 # The release workflow downloads the .tar from that release BY TAG and refuses it if its SHA-256 is
 # not the one here. A new Nightbase release is a reviewed change to this file.
 # Set after Nightbase's release exists: `curl -L .../releases/download/<tag>/SHA256SUMS`.
-NIGHTBASE_TAG=v0.1.0-beta.2
-NIGHTBASE_SHA256_asiair_plus_cm4=ef764f1aed3eb1382091194d8f95d15f8d50ccf2a227f63cc1c58d0a54c82fa7
-NIGHTBASE_SHA256_raspberry_pi=1e0687b0387daa6128e465a6aa6928abdb1875d2319976a79563187e526c7f57
+NIGHTBASE_TAG=v0.1.0-beta.3
+NIGHTBASE_SHA256_asiair_plus_cm4=9cb5684f635c2d6cb4067a3824a64e2fc607a1e8badfef731c7bf5003d18eddb
+NIGHTBASE_SHA256_raspberry_pi=55cc85f94df01421aff8586815bda1dd826f4547de11070f38560413934a5eee
