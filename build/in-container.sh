@@ -54,6 +54,10 @@ echo "== the layer: captures on the data partition (drop-in + env file; the pack
 cp -a /work/rootfs/. $R/
 python3 /work/check_data.py $R
 
+echo "== the layer: one ready beep, when SkyCtl answers (Nightbase's own boot beep is masked by the overlay)"
+in_root systemctl enable skyctl-ready-beep.service
+test "$(readlink $R/etc/systemd/system/nightbase-beep-ready.service)" = /dev/null || { echo "Nightbase's generic ready beep is not masked" >&2; exit 1; }
+
 echo "== the layer: the base hotspot is handed to SkyCtl"
 install -d -m 755 $R/etc/nightbase/network.d
 echo false > $R/etc/nightbase/network.d/hotspot.enabled
@@ -81,6 +85,8 @@ for u in skyctl.service skyctl-stack.service ssh.service NetworkManager.service 
     in_root systemctl is-enabled "$u" >/dev/null || { echo "$u is not enabled" >&2; exit 1; }
 done
 test -x $R/opt/skyctl/skyctl-server
+test -x $R/usr/lib/skyctl-os/ready-beep
+in_root systemctl is-enabled skyctl-ready-beep.service >/dev/null || { echo "skyctl-ready-beep.service is not enabled" >&2; exit 1; }
 test "$(cat $R/etc/nightbase/network.d/hotspot.enabled)" = false
 in_root getent passwd astro >/dev/null
 in_root getent group astro >/dev/null || { echo "no group astro (the capture folder is skyctl:astro)" >&2; exit 1; }
