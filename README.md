@@ -55,6 +55,17 @@ folder (owner `skyctl`, group `astro`, setgid, group-writable, for file sharing)
 page still takes precedence. `build/check_data.py` fails the build when the effective value is anything else; the
 unit tests run the same check on a fake root.
 
+## Cards and sticks
+
+From the Nightbase release after the one pinned in `build/nightbase.pin` when this was written (the one with `docs/removable-drives.md`),
+the base mounts a card or a stick when it is plugged in: **`/media/astro/<label>`**, FAT, exFAT, NTFS and ext4, never the root disk
+(the eMMC with the data partition), never formatted or checked, a drive that is not clean read-only. SkyCtl lists it in *Settings,
+Storage* within a few seconds; *Eject* unmounts it with `systemd-umount` (a polkit rule from the base lets the `skyctl` account, which
+is in `plugdev`, stop those mounts and nothing else). The CM4's SD reader (a USB 2 reader that shows as `/dev/sda`) is such a drive.
+Before that release nothing is mounted automatically and only the data partition is listed. **Not run on hardware.**
+SkyCtl keeps the folder a drive already has (`skyctl`, or the old name's) and puts a captures folder on a fresh drive when it is chosen
+(SkyCtl `docs/guide/settings.md`, Storage).
+
 ## Credits
 
 The ASIAIR Plus work in the SkyCtl projects builds on what **Joey Troy**
