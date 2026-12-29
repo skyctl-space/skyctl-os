@@ -50,6 +50,10 @@ echo "== apt install skyctl=$SKYCTL_VERSION"
 in_root apt-get -o Acquire::Retries=5 update
 in_root apt-get -o Acquire::Retries=5 install -y --no-install-recommends "skyctl=$SKYCTL_VERSION" pciutils
 
+echo "== the layer: captures on the data partition (drop-in + env file; the package's files are not edited)"
+cp -a /work/rootfs/. $R/
+python3 /work/check_data.py $R
+
 echo "== the layer: the base hotspot is handed to SkyCtl"
 install -d -m 755 $R/etc/nightbase/network.d
 echo false > $R/etc/nightbase/network.d/hotspot.enabled
@@ -67,6 +71,7 @@ done
 test -x $R/opt/skyctl/skyctl-server
 test "$(cat $R/etc/nightbase/network.d/hotspot.enabled)" = false
 in_root getent passwd astro >/dev/null
+in_root getent group astro >/dev/null || { echo "no group astro (the capture folder is skyctl:astro)" >&2; exit 1; }
 test "$(in_root getent shadow astro | cut -d: -f2 | cut -c1)" = "!" || { echo "astro is not locked" >&2; exit 1; }
 in_root /opt/skyctl/skyctl-server --version
 in_root dpkg-query -W -f '${Package}\t${Version}\t${Architecture}\n' | sort > /out/packages.tsv
