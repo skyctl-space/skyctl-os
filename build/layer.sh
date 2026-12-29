@@ -41,6 +41,7 @@ trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
 docker cp "$HERE/in-container.sh" "$CID:/work/in-container.sh"
 docker cp "$HERE/layer-manifest.py" "$CID:/work/layer-manifest.py"
 docker cp "$HERE/check_data.py" "$CID:/work/check_data.py"
+docker cp "$HERE/check_owners.py" "$CID:/work/check_owners.py"
 docker cp "$HERE/rootfs" "$CID:/work/rootfs"
 docker cp "$BUNDLE/manifest.json" "$CID:/in/manifest.json"
 docker cp "$BUNDLE/$IMG" "$CID:/in/$IMG"
