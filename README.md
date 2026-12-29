@@ -2,7 +2,26 @@
 
 SkyCtl on top of [Nightbase](https://github.com/skyctl-space/nightbase): the ready-to-use system image.
 
-> **Not started.** There is no code and no image here yet.
+> **Early.** The one thing here is the layer step for Nightbase's `rpi` flavour (the ASIAIR Plus
+> CM4 and a plain Raspberry Pi 4 / 5). It has **never been booted on any hardware**, and no image
+> is published.
+
+## The layer step
+
+```sh
+build/layer.sh NIGHTBASE_BUNDLE_DIR OUTDIR      # arm64 Docker, privileged; nothing touches a real disk
+```
+
+It takes a Nightbase whole-disk bundle (`manifest.json` + `nightbase-rpi-<box>-<version>.img.zst`),
+checks the image against the manifest, loop-mounts the root partition of the file, and in a chroot:
+adds SkyCtl's apt source (`https://apt.skyctl.app`, key checked against the SHA-256 in
+`build/pins.env`), installs the pinned `skyctl` version with its drivers, and **hands the hotspot
+to SkyCtl** by writing `false` to `/etc/nightbase/network.d/hotspot.enabled` (Nightbase's
+documented switch, `docs/layer-contract.md`). It then cleans (no host keys, empty machine id, no
+apt lists), writes the partition back and writes a bundle of the same format with
+`bundle.layer` = `skyctl`, new checksums and the base release named under `base_layer`. SkyCtl
+Imager writes it like the base. Services are enabled, never started. Test:
+`python3 -m unittest discover -s tests`.
 
 ## Credits
 

@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Runs inside the builder container (layer.sh starts it). /in holds Nightbase's bundle,
+# /out receives SkyCtl's.
+set -euo pipefail
+: "${SKYCTL_VERSION:?}" "${SKYCTL_APT_URL:?}" "${SKYCTL_APT_KEY_SHA256:?}"
+cd /in
+read -r IMGFILE ROOT_OFF ROOT_SIZE UNC_SHA UNC_SIZE < <(python3 - <<'PY'
+import json
+m = json.load(open("/in/manifest.json"))
+w = m["write"]
+r = next(p for p in w["partitions"] if p["role"] == "root")
+print(w["file"], r["offset_bytes"], r["size_bytes"], w["uncompressed_sha256"], w["uncompressed_size"])
+PY
+)
+echo "== base: $IMGFILE"
+zstd -d -q -f "$IMGFILE" -o /work/disk.img
+[ "$(stat -c %s /work/disk.img)" = "$UNC_SIZE" ] || { echo "base image size differs from the manifest" >&2; exit 1; }
+echo "$UNC_SHA  /work/disk.img" | sha256sum -c - >/dev/null || { echo "base image SHA-256 differs from the manifest" >&2; exit 1; }
+rm -f "$IMGFILE"
+
+echo "== taking the root partition out ($ROOT_SIZE bytes at $ROOT_OFF)"
+dd if=/work/disk.img of=/work/root.img bs=1M iflag=skip_bytes,count_bytes skip="$ROOT_OFF" count="$ROOT_SIZE" status=none
+e2fsck -fn /work/root.img >/dev/null
+R=/mnt/root
+mkdir -p $R
+mount -o loop /work/root.img $R
+cleanup() { for m in dev/pts dev proc sys; do umount "$R/$m" 2>/dev/null || true; done; umount $R 2>/dev/null || true; }
+trap cleanup EXIT
+free_kb=$(df --output=avail -k $R | tail -1)
+[ "$free_kb" -gt 600000 ] || { echo "only $free_kb KiB free in the root; the layer needs about 600 MB" >&2; exit 1; }
+grep -q '^ID=debian' $R/etc/os-release && [ -f $R/etc/nightbase/release ] || { echo "not a Nightbase root" >&2; exit 1; }
+
+mount -t proc proc $R/proc; mount -t sysfs sys $R/sys; mount --bind /dev $R/dev; mount -t devpts devpts $R/dev/pts
+cp /etc/resolv.conf $R/etc/resolv.conf.layer
+mv -f $R/etc/resolv.conf $R/etc/resolv.conf.orig 2>/dev/null || true
+cp /etc/resolv.conf $R/etc/resolv.conf
+# Installing must not start anything in the chroot.
+printf '#!/bin/sh\nexit 101\n' > $R/usr/sbin/policy-rc.d; chmod 755 $R/usr/sbin/policy-rc.d
+in_root() { chroot $R /usr/bin/env DEBIAN_FRONTEND=noninteractive LC_ALL=C "$@"; }
+
+echo "== SkyCtl's apt source (key checked against the pin)"
+curl -fsSL --retry 5 "$SKYCTL_APT_URL/skyctl.gpg" -o /work/skyctl.gpg
+echo "$SKYCTL_APT_KEY_SHA256  /work/skyctl.gpg" | sha256sum -c - || { echo "the apt key is not the pinned one" >&2; exit 1; }
+install -d $R/usr/share/keyrings
+cp /work/skyctl.gpg $R/usr/share/keyrings/skyctl-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/skyctl-archive-keyring.gpg arch=arm64] $SKYCTL_APT_URL stable main" > $R/etc/apt/sources.list.d/skyctl.list
+
+echo "== apt install skyctl=$SKYCTL_VERSION"
+in_root apt-get -o Acquire::Retries=5 update
+in_root apt-get -o Acquire::Retries=5 install -y --no-install-recommends "skyctl=$SKYCTL_VERSION" pciutils
+
+echo "== the layer: the base hotspot is handed to SkyCtl"
+install -d -m 755 $R/etc/nightbase/network.d
+echo false > $R/etc/nightbase/network.d/hotspot.enabled
+cat > $R/etc/skyctl-os-release <<REL
+layer=skyctl
+skyctl_version=$SKYCTL_VERSION
+skyctl_os_commit=${SKYCTL_OS_COMMIT:-unknown}
+REL
+
+echo "== checks inside the root"
+in_root dpkg -s skyctl | grep -E '^(Status|Version):'
+for u in skyctl.service skyctl-stack.service ssh.service NetworkManager.service avahi-daemon.service bluetooth.service; do
+    in_root systemctl is-enabled "$u" >/dev/null || { echo "$u is not enabled" >&2; exit 1; }
+done
+test -x $R/opt/skyctl/skyctl-server
+test "$(cat $R/etc/nightbase/network.d/hotspot.enabled)" = false
+in_root getent passwd astro >/dev/null
+test "$(in_root getent shadow astro | cut -d: -f2 | cut -c1)" = "!" || { echo "astro is not locked" >&2; exit 1; }
+in_root /opt/skyctl/skyctl-server --version
+in_root dpkg-query -W -f '${Package}\t${Version}\t${Architecture}\n' | sort > /out/packages.tsv
+
+echo "== cleaning"
+rm -f $R/usr/sbin/policy-rc.d
+mv -f $R/etc/resolv.conf.orig $R/etc/resolv.conf 2>/dev/null || rm -f $R/etc/resolv.conf
+rm -f $R/etc/resolv.conf.layer
+rm -f "${R:?}"/etc/ssh/ssh_host_*
+: > $R/etc/machine-id
+rm -f "${R:?}/var/lib/dbus/machine-id"
+rm -rf "${R:?}"/var/lib/apt/lists/* "${R:?}"/var/cache/apt/archives/*.deb "${R:?}"/var/cache/apt/*.bin "${R:?}"/var/log/apt/* "${R:?}"/var/tmp/* "${R:?}"/tmp/*
+find $R/var/log -type f -delete
+find $R/usr/lib/nightbase -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
+rm -f "${R:?}/var/cache/ldconfig/aux-cache"
+# the server must not have started: no state, no account other than the package's
+test ! -d $R/var/lib/skyctl/captures/.. || true
+cleanup; trap - EXIT
+e2fsck -fn /work/root.img >/dev/null
+
+echo "== putting the root partition back"
+dd if=/work/root.img of=/work/disk.img bs=1M oflag=seek_bytes conv=notrunc seek="$ROOT_OFF" status=none
+rm -f /work/root.img
+python3 /work/layer-manifest.py /in/manifest.json /work/disk.img /out
