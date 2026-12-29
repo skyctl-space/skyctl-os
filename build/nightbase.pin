@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# The Nightbase release SkyCtl OS is layered on: its tag, and the SHA-256 of each box's bundle (.tar).
+# The release workflow downloads the .tar from that release BY TAG and refuses it if its SHA-256 is
+# not the one here. A new Nightbase release is a reviewed change to this file.
+# Set after Nightbase's release exists: `curl -L .../releases/download/<tag>/SHA256SUMS`.
+NIGHTBASE_TAG=
+NIGHTBASE_SHA256_asiair_plus_cm4=
+NIGHTBASE_SHA256_raspberry_pi=
