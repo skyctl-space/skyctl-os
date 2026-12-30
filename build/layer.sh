@@ -11,7 +11,7 @@
 # SkyCtl Imager writes. Needs Docker on arm64 (no emulation), run privileged (it loop-mounts the
 # root partition of a file; no real disk is touched). Nothing is published.
 #
-# Environment: SKYCTL_VERSION (apt version to install, default in pins.env).
+# Environment: SKYCTL_VERSION (apt version to install, default in pins.env), SKYCTL_OS_VERSION (the release tag, written to /etc/skyctl-os/release).
 set -euo pipefail
 [ $# -eq 2 ] || { echo "usage: $0 NIGHTBASE_BUNDLE_DIR OUTDIR" >&2; exit 2; }
 BUNDLE=$(cd "$1" && pwd)
@@ -35,6 +35,7 @@ CID=$(docker create --privileged \
     -e SKYCTL_VERSION="${SKYCTL_VERSION:-$SKYCTL_VERSION_DEFAULT}" \
     -e SKYCTL_APT_KEY_SHA256="${SKYCTL_APT_KEY_SHA256:-$SKYCTL_APT_KEY_SHA256_DEFAULT}" \
     -e SKYCTL_APT_URL="$SKYCTL_APT_URL" -e SKYCTL_OS_COMMIT="$COMMIT" \
+    -e SKYCTL_OS_VERSION="${SKYCTL_OS_VERSION:-unknown}" \
     "$TAG" /work/in-container.sh)
 trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
 # Nothing is bind-mounted (Colima may not share the folder): files go in and out with docker cp.

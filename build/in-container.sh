@@ -4,6 +4,8 @@
 # /out receives SkyCtl's.
 set -euo pipefail
 : "${SKYCTL_VERSION:?}" "${SKYCTL_APT_URL:?}" "${SKYCTL_APT_KEY_SHA256:?}"
+# The SkyCtl OS release this image is built for (the tag without its "v"), read by SkyCtl (Settings > Computer); "unknown" in a local build.
+SKYCTL_OS_VERSION=${SKYCTL_OS_VERSION:-unknown}
 cd /in
 read -r IMGFILE ROOT_OFF ROOT_SIZE UNC_SHA UNC_SIZE < <(python3 - <<'PY'
 import json
@@ -70,6 +72,14 @@ layer=skyctl
 skyctl_version=$SKYCTL_VERSION
 skyctl_os_commit=${SKYCTL_OS_COMMIT:-unknown}
 REL
+# /etc/skyctl-os/release: KEY=value lines, world-readable, the file SkyCtl reads for the SkyCtl OS version (same shape as /etc/nightbase/release).
+install -d -m 755 $R/etc/skyctl-os
+cat > $R/etc/skyctl-os/release <<REL
+SKYCTL_OS_VERSION=${SKYCTL_OS_VERSION#v}
+SKYCTL_VERSION=$SKYCTL_VERSION
+SKYCTL_OS_COMMIT=${SKYCTL_OS_COMMIT:-unknown}
+REL
+chmod 644 $R/etc/skyctl-os/release
 
 # systemd-rfkill restores the saved radio state at every boot. A saved "wlan blocked" state in the image kept Wi-Fi off on a box whose
 # Nightbase hotspot is handed to SkyCtl (nothing else unblocks it). Ship none: Nightbase's radio service unblocks Wi-Fi once the seed gives a country.
@@ -90,6 +100,7 @@ for u in skyctl.service skyctl-stack.service ssh.service NetworkManager.service 
 done
 test -x $R/opt/skyctl/skyctl-server
 test -x $R/usr/lib/skyctl-os/ready-beep
+grep -q '^SKYCTL_OS_VERSION=.' $R/etc/skyctl-os/release || { echo "no SkyCtl OS version file" >&2; exit 1; }
 in_root systemctl is-enabled skyctl-ready-beep.service >/dev/null || { echo "skyctl-ready-beep.service is not enabled" >&2; exit 1; }
 test "$(cat $R/etc/nightbase/network.d/hotspot.enabled)" = false
 in_root getent passwd astro >/dev/null
