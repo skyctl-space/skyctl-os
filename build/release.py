@@ -2,8 +2,12 @@
 # SPDX-License-Identifier: MIT
 """Release assets for SkyCtl OS image bundles (the same tool as Nightbase's). Writes files; publishes nothing.
 
-  release.py bundle  BUILD_OUT DEST [--max-bytes N]   one box: DEST/<release_name>.tar, its .sha256,
-                                                      manifest-<box>.json, packages-<box>.tsv
+  release.py bundle  BUILD_OUT DEST [--max-bytes N] [--signed-dir DIR]   one box: DEST/<release_name>.tar, its .sha256,
+                                                      manifest-<box>.json, packages-<box>.tsv; with
+                                                      --signed-dir, DIR/manifest.json.sig goes into the
+                                                      tar next to manifest.json
+  release.py shipped-manifest BUILD_OUT FOLDER        FOLDER/manifest.json: the exact bytes the tar will hold
+                                                      (sign them there: build/sign-manifest.sh FOLDER)
   release.py verify  DEST                             read every .tar in DEST back against its manifest
   release.py assemble DEST --tag TAG --commit SHA --repo OWNER/REPO [--notes-extra FILE]
                                                       DEST/SHA256SUMS and DEST/RELEASE_NOTES.md
@@ -49,7 +53,19 @@ def shipped_manifest(m):
     return m
 
 
-def bundle(build_out, dest, max_bytes=GITHUB_ASSET_LIMIT):
+def shipped_bytes(build_out):
+    with open(os.path.join(build_out, "manifest.json")) as f:
+        return (json.dumps(shipped_manifest(json.load(f)), indent=2) + "\n").encode()
+
+
+def write_shipped_manifest(build_out, folder):
+    """The final manifest.json, byte for byte what bundle() puts into the tar. Sign THIS file."""
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "manifest.json"), "wb") as f:
+        f.write(shipped_bytes(build_out))
+
+
+def bundle(build_out, dest, max_bytes=GITHUB_ASSET_LIMIT, signed_dir=None):
     with open(os.path.join(build_out, "manifest.json")) as f:
         m = json.load(f)
     box = m["bundle"]["box"]
@@ -61,12 +77,28 @@ def bundle(build_out, dest, max_bytes=GITHUB_ASSET_LIMIT):
     if "/" in w["file"] or "/" in name or box not in name:
         fail("the release name must hold the box id and no slash")
     os.makedirs(dest, exist_ok=True)
-    raw = (json.dumps(shipped_manifest(m), indent=2) + "\n").encode()
+    raw = shipped_bytes(build_out)
+    sig = None
+    if signed_dir is not None:
+        # The signature covers the exact bytes of manifest.json: refuse one made over anything else.
+        with open(os.path.join(signed_dir, "manifest.json"), "rb") as f:
+            if f.read() != raw:
+                fail("the signed manifest.json is not the manifest this bundle ships; sign it again")
+        sig_path = os.path.join(signed_dir, "manifest.json.sig")
+        if os.path.exists(sig_path):
+            with open(sig_path, "rb") as f:
+                sig = f.read()
+            if not re.fullmatch(rb"[0-9a-f]{128}\n?", sig):
+                fail("manifest.json.sig is not 128 hexadecimal characters")
     tar_path = os.path.join(dest, name + ".tar")
     with tarfile.open(tar_path, "w", format=tarfile.USTAR_FORMAT) as t:
         ti = tarfile.TarInfo("manifest.json")
         ti.size, ti.mode, ti.mtime = len(raw), 0o644, 0
         t.addfile(ti, io.BytesIO(raw))
+        if sig is not None:
+            ti = tarfile.TarInfo("manifest.json.sig")
+            ti.size, ti.mode, ti.mtime = len(sig), 0o644, 0
+            t.addfile(ti, io.BytesIO(sig))
         ti = t.gettarinfo(img_path, arcname=w["file"])
         ti.uid = ti.gid = 0
         ti.uname = ti.gname = ""
@@ -84,7 +116,7 @@ def bundle(build_out, dest, max_bytes=GITHUB_ASSET_LIMIT):
     pk = os.path.join(build_out, "packages.tsv")
     if os.path.exists(pk):
         shutil.copyfile(pk, os.path.join(dest, f"packages-{box}.tsv"))
-    print(f"{name}.tar: {size} bytes")
+    print(f"{name}.tar: {size} bytes" + (" (manifest signed)" if sig is not None else " (manifest NOT signed)"))
     return tar_path
 
 
@@ -95,6 +127,10 @@ def verify_tar(tar_path):
         if "manifest.json" not in members:
             fail(f"{tar_path}: no manifest.json")
         m = json.load(t.extractfile(members["manifest.json"]))
+        if "manifest.json.sig" in members:
+            sig = t.extractfile(members["manifest.json.sig"]).read()
+            if not re.fullmatch(rb"[0-9a-f]{128}\n?", sig):
+                fail(f"{tar_path}: manifest.json.sig is not 128 hexadecimal characters")
         w = m["write"]
         mem = members.get(w["file"])
         if mem is None:
@@ -148,7 +184,8 @@ def assemble(dest, tag, commit, repo, notes_extra=None, hardware_line=HARDWARE_L
     for n in files:
         lines.append(f"- `{n}` ({os.path.getsize(os.path.join(dest, n))} bytes)")
     lines += ["- `SHA256SUMS` (every asset above, `sha256sum -c SHA256SUMS`)", "",
-              "No signature yet: the manifests say `\"signature\": null`.", ""]
+              "The `.tar` holds `manifest.json.sig` (Ed25519, hex) next to `manifest.json` when the release was "
+              "signed; SkyCtl Imager checks it. A `.tar` without it is unsigned.", ""]
     with open(os.path.join(dest, "RELEASE_NOTES.md"), "w") as f:
         f.write("\n".join(lines))
 
@@ -160,6 +197,10 @@ def main():
     b.add_argument("build_out")
     b.add_argument("dest")
     b.add_argument("--max-bytes", type=int, default=GITHUB_ASSET_LIMIT)
+    b.add_argument("--signed-dir")
+    sm = sub.add_parser("shipped-manifest")
+    sm.add_argument("build_out")
+    sm.add_argument("folder")
     v = sub.add_parser("verify")
     v.add_argument("dest")
     a = sub.add_parser("assemble")
@@ -173,7 +214,9 @@ def main():
     c.add_argument("version")
     args = ap.parse_args()
     if args.cmd == "bundle":
-        bundle(args.build_out, args.dest, args.max_bytes)
+        bundle(args.build_out, args.dest, args.max_bytes, args.signed_dir)
+    elif args.cmd == "shipped-manifest":
+        write_shipped_manifest(args.build_out, args.folder)
     elif args.cmd == "verify":
         verify(args.dest)
     elif args.cmd == "assemble":
