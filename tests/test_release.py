@@ -50,6 +50,38 @@ class Release(unittest.TestCase):
         rel.verify(self.dest)
         self.assertTrue(os.path.exists(os.path.join(self.dest, "manifest-asiair-plus-cm4.json")))
 
+    def _signed_dir(self, sig=b"ab" * 64 + b"\n"):
+        d = os.path.join(self.tmp, "signing")
+        rel.write_shipped_manifest(self.out, d)
+        if sig is not None:
+            with open(os.path.join(d, "manifest.json.sig"), "wb") as f:
+                f.write(sig)
+        return d
+
+    def test_a_signature_goes_into_the_tar_next_to_the_manifest(self):
+        d = self._signed_dir()
+        rel.bundle(self.out, self.dest, signed_dir=d)
+        t = tarfile.open(os.path.join(self.dest, self.name + ".tar"))
+        self.assertEqual(sorted(t.getnames()), sorted(["manifest.json", "manifest.json.sig", self.name + ".img.zst"]))
+        self.assertEqual(t.extractfile("manifest.json").read(), open(os.path.join(d, "manifest.json"), "rb").read())
+        self.assertEqual(t.extractfile("manifest.json.sig").read(), b"ab" * 64 + b"\n")
+        rel.verify(self.dest)
+
+    def test_no_signature_file_means_an_unsigned_bundle(self):
+        rel.bundle(self.out, self.dest, signed_dir=self._signed_dir(sig=None))
+        t = tarfile.open(os.path.join(self.dest, self.name + ".tar"))
+        self.assertNotIn("manifest.json.sig", t.getnames())
+
+    def test_a_signature_over_other_bytes_or_not_hex_is_refused(self):
+        d = self._signed_dir()
+        with open(os.path.join(d, "manifest.json"), "ab") as f:
+            f.write(b" ")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            rel.bundle(self.out, self.dest, signed_dir=d)
+        d = self._signed_dir(sig=b"not hex\n")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            rel.bundle(self.out, self.dest, signed_dir=d)
+
     def test_a_tar_over_the_limit_fails_the_build(self):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             rel.bundle(self.out, self.dest, max_bytes=1000)
