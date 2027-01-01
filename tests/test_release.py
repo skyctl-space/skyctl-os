@@ -66,6 +66,8 @@ class Release(unittest.TestCase):
         self.assertEqual(t.extractfile("manifest.json").read(), open(os.path.join(d, "manifest.json"), "rb").read())
         self.assertEqual(t.extractfile("manifest.json.sig").read(), b"ab" * 64 + b"\n")
         rel.verify(self.dest)
+        side = os.path.join(self.dest, "manifest-asiair-plus-cm4.json.sig")
+        self.assertEqual(open(side, "rb").read(), b"ab" * 64 + b"\n")
 
     def test_no_signature_file_means_an_unsigned_bundle(self):
         rel.bundle(self.out, self.dest, signed_dir=self._signed_dir(sig=None))
