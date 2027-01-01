@@ -26,9 +26,13 @@ m = {"bundle": {"name": "check", "box": box, "release_name": name, "version": "0
 json.dump(m, open("out/manifest.json", "w"))
 PY
 
-# 1. No secret: warns, succeeds, writes no signature; the bundle is made unsigned.
+# 1. No secret: FAILS (no unsigned release by mistake); with SKYCTL_ALLOW_UNSIGNED=1 (a dry run, a local
+#    build) it warns, succeeds and writes no signature; the bundle is then made unsigned.
 python3 -I "$HERE/release.py" shipped-manifest out nosecret
-env -u IMAGER_MANIFEST_SIGNING_KEY bash "$HERE/sign-manifest.sh" nosecret | tee nosecret.log
+if env -u SKYCTL_MANIFEST_SIGNING_KEY -u SKYCTL_ALLOW_UNSIGNED bash "$HERE/sign-manifest.sh" nosecret 2>/dev/null; then
+  echo "signing without a key did not fail" >&2; exit 1
+fi
+env -u SKYCTL_MANIFEST_SIGNING_KEY SKYCTL_ALLOW_UNSIGNED=1 bash "$HERE/sign-manifest.sh" nosecret | tee nosecret.log
 [ ! -e nosecret/manifest.json.sig ]
 grep -q 'NOT signed' nosecret.log
 python3 -I "$HERE/release.py" bundle out unsigned --signed-dir nosecret
@@ -36,13 +40,15 @@ python3 -I "$HERE/release.py" bundle out unsigned --signed-dir nosecret
 
 # 2. With a key: the signature verifies with openssl over the exact bytes, and sits in the tar.
 python3 -I "$HERE/release.py" shipped-manifest out signing
-IMAGER_MANIFEST_SIGNING_KEY="$(cat key.pem)" bash "$HERE/sign-manifest.sh" signing
+SKYCTL_MANIFEST_SIGNING_KEY="$(cat key.pem)" bash "$HERE/sign-manifest.sh" signing
 python3 -I "$HERE/release.py" bundle out bundle --signed-dir signing
 python3 -I "$HERE/release.py" verify bundle
 mkdir x
 tar -C x -xf bundle/*.tar
 [ -f x/manifest.json ] && [ -f x/manifest.json.sig ]
 cmp x/manifest.json signing/manifest.json
+cmp x/manifest.json.sig signing/manifest.json.sig
+[ -f bundle/manifest-check-box.json.sig ] && cmp bundle/manifest-check-box.json.sig signing/manifest.json.sig
 [ "$(tr -d '\n' < x/manifest.json.sig | wc -c | tr -d ' ')" = 128 ]
 python3 -I -c 'import sys; open("sig.bin","wb").write(bytes.fromhex(open(sys.argv[1]).read().strip()))' x/manifest.json.sig
 openssl pkeyutl -verify -pubin -inkey pub.pem -rawin -in x/manifest.json -sigfile sig.bin

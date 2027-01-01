@@ -113,6 +113,9 @@ def bundle(build_out, dest, max_bytes=GITHUB_ASSET_LIMIT, signed_dir=None):
         f.write(f"{sha256_file(tar_path)}  {name}.tar\n")
     with open(os.path.join(dest, f"manifest-{box}.json"), "wb") as f:
         f.write(raw)
+    if sig is not None:
+        with open(os.path.join(dest, f"manifest-{box}.json.sig"), "wb") as f:
+            f.write(sig)
     pk = os.path.join(build_out, "packages.tsv")
     if os.path.exists(pk):
         shutil.copyfile(pk, os.path.join(dest, f"packages-{box}.tsv"))
@@ -185,7 +188,7 @@ def assemble(dest, tag, commit, repo, notes_extra=None, hardware_line=HARDWARE_L
         lines.append(f"- `{n}` ({os.path.getsize(os.path.join(dest, n))} bytes)")
     lines += ["- `SHA256SUMS` (every asset above, `sha256sum -c SHA256SUMS`)", "",
               "The `.tar` holds `manifest.json.sig` (Ed25519, hex) next to `manifest.json` when the release was "
-              "signed; SkyCtl Imager checks it. A `.tar` without it is unsigned.", ""]
+              "signed; SkyCtl Imager checks it. `manifest-<box>.json.sig` is the same signature for `manifest-<box>.json`. A `.tar` without it is unsigned (see docs/signing.md).", ""]
     with open(os.path.join(dest, "RELEASE_NOTES.md"), "w") as f:
         f.write("\n".join(lines))
 
