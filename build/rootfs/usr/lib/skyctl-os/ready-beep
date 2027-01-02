@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
 # SkyCtl OS: one "ready" beep per boot, when SkyCtl actually answers (not merely when the system is up).
-# Waits up to 120 s for skyctl.service to be active and /api/status to answer, then runs
+# Waits up to 120 s for skyctl.service to be active and the web server to answer (any HTTP status:
+# once a password is set /api/status answers 401, which still means SkyCtl is up), then runs
 # nightbase-beep ready. Never fails: no buzzer, no nightbase-beep, or no answer just means no beep.
 # The beep itself (a plain GPIO output, never PWM) and its off switch
 # (/etc/nightbase/buzzer.enabled) belong to Nightbase (docs/buzzer.md there).
@@ -9,7 +10,11 @@ BEEP=/usr/bin/nightbase-beep
 [ -x "$BEEP" ] || { echo "skyctl-os: no $BEEP in this base, no ready beep"; exit 0; }
 i=0
 while [ "$i" -lt 120 ]; do
-    if systemctl is-active --quiet skyctl.service && curl -sf --max-time 2 http://localhost:8080/api/status >/dev/null 2>&1; then
+    code=000
+    if systemctl is-active --quiet skyctl.service; then
+        code=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://localhost:8080/api/status 2>/dev/null || true)
+    fi
+    if [ -n "$code" ] && [ "$code" != 000 ]; then
         "$BEEP" ready || true
         exit 0
     fi

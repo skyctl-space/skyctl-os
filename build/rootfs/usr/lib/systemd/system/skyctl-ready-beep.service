@@ -6,7 +6,8 @@ Wants=skyctl.service
 ConditionFileIsExecutable=/usr/bin/nightbase-beep
 
 [Service]
-Type=oneshot
+# Type=exec: the wait (up to 120 s) never holds the boot or multi-user.target
+Type=exec
 ExecStart=/usr/lib/skyctl-os/ready-beep
 TimeoutStartSec=150
 
