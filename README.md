@@ -5,9 +5,8 @@ SkyCtl on top of [Nightbase](https://github.com/skyctl-space/nightbase): the rea
 > **Beta (v0.1.0-beta.7).** The layer step for Nightbase's `rpi` flavour (the ASIAIR Plus CM4 and
 > a plain Raspberry Pi 4 / 5) publishes a bundle per box with each
 > [release](https://github.com/skyctl-space/skyctl-os/releases). Write it with
-> [SkyCtl Imager](https://github.com/skyctl-space/skyctl-imager). It has booted on a real
-> ASIAIR Plus (CM4) (see the field test below) and answers on the network; a plain
-> Raspberry Pi 4 or 5 has **not** been booted yet. What is still open is in the
+> [SkyCtl Imager](https://github.com/skyctl-space/skyctl-imager). What has been tried
+> on real boxes is in [docs/tested-on.md](docs/tested-on.md) and the [field tests](#field-tests); what is still open is in the
 > `hardware-verification` [issues](https://github.com/skyctl-space/skyctl-os/issues).
 
 ## How big a card or drive
@@ -19,23 +18,6 @@ your recordings and the rest of the card go on the data partition, `/srv/data`. 
 v0.1.0-beta.7 install the 6 GiB root was 3.7 GB used (66%) before any update
 ([#28](https://github.com/skyctl-space/skyctl-os/issues/28)). A release built on the Nightbase that has this change has it; the layer itself needs no
 change (it takes the root partition by its place in the manifest).
-
-## The layer step
-
-```sh
-build/layer.sh NIGHTBASE_BUNDLE_DIR OUTDIR      # arm64 Docker, privileged; nothing touches a real disk
-```
-
-It takes a Nightbase whole-disk bundle (`manifest.json` + `nightbase-rpi-<box>-<version>.img.zst`),
-checks the image against the manifest, loop-mounts the root partition of the file, and in a chroot:
-adds SkyCtl's apt source (`https://apt.skyctl.app`, key checked against the SHA-256 in
-`build/pins.env`), installs the pinned `skyctl` version with its drivers, and **hands the hotspot
-to SkyCtl** by writing `false` to `/etc/nightbase/network.d/hotspot.enabled` (Nightbase's
-documented switch, `docs/layer-contract.md`). It then cleans (no host keys, empty machine id, no
-apt lists), writes the partition back and writes a bundle of the same format with
-`bundle.layer` = `skyctl`, new checksums and the base release named under `base_layer`. SkyCtl
-Imager writes it like the base. Services are enabled, never started. Test:
-`python3 -m unittest discover -s tests`.
 
 ## Where to open it
 
@@ -56,18 +38,10 @@ answers: `skyctl-ready-beep.service` waits up to 120 s for `skyctl.service` and
 boot beep (`nightbase-beep-ready.service`, which beeps at `multi-user.target`) is masked in this
 layer so there is one beep. With a Nightbase that has no `nightbase-beep` yet, or on a box without a
 buzzer, nothing happens. Turn it off: `echo false | sudo tee /etc/nightbase/buzzer.enabled`.
-Not run on hardware; the buzzer pin and type are unverified (Nightbase `docs/buzzer.md`).
 
 ## Where captures go
 
-SkyCtl's default capture folder on SkyCtl OS is **`/srv/data/skyctl`** on Nightbase's data partition (the large
-one), not `/var/lib/skyctl/captures` on the small root. `build/rootfs/` is copied over the root: the drop-in
-`/etc/systemd/system/skyctl.service.d/10-data.conf` lists `/etc/skyctl-os/skyctl.env` as a second `EnvironmentFile=`
-(an `EnvironmentFile=` beats `Environment=`, and a later one beats an earlier one, so it wins over the package's
-`/etc/default/skyctl`, which is not edited and survives upgrades), mounts after `nightbase-data.service` and makes the
-folder (owner `skyctl`, group `astro`, setgid, group-writable, for file sharing). A capture drive chosen in the SkyCtl
-page still takes precedence. `build/check_data.py` fails the build when the effective value is anything else; the
-unit tests run the same check on a fake root.
+SkyCtl's default capture folder on SkyCtl OS is **`/srv/data/skyctl`**, on Nightbase's data partition (the large one), not on the small root. A capture drive chosen in the SkyCtl page still takes precedence. How that is set up: [docs/development.md](docs/development.md#where-captures-go).
 
 ## Cards and sticks
 
@@ -76,9 +50,21 @@ the base mounts a card or a stick when it is plugged in: **`/media/astro/<label>
 (the eMMC with the data partition), never formatted or checked, a drive that is not clean read-only. SkyCtl lists it in *Settings,
 Storage* within a few seconds; *Eject* unmounts it with `systemd-umount` (a polkit rule from the base lets the `skyctl` account, which
 is in `plugdev`, stop those mounts and nothing else). The CM4's SD reader (a USB 2 reader that shows as `/dev/sda`) is such a drive.
-Before that release nothing is mounted automatically and only the data partition is listed. **Not run on hardware.**
+Before that release nothing is mounted automatically and only the data partition is listed.
 SkyCtl keeps the folder a drive already has (`skyctl`, or the old name's) and puts a captures folder on a fresh drive when it is chosen
 (SkyCtl `docs/guide/settings.md`, Storage).
+
+## Build from source
+
+`build/layer.sh` layers SkyCtl on a Nightbase bundle and `python3 -m unittest discover -s tests` runs the tests: see [docs/development.md](docs/development.md). Releases: [docs/releasing.md](docs/releasing.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Say what you tested. More at [skyctl.app](https://skyctl.app).
+
+## Licence
+
+MIT: see [LICENSE](LICENSE).
 
 ## Credits
 
