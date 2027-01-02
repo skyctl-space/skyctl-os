@@ -10,6 +10,16 @@ SkyCtl on top of [Nightbase](https://github.com/skyctl-space/nightbase): the rea
 > Raspberry Pi 4 or 5 has **not** been booted yet. What is still open is in the
 > `hardware-verification` [issues](https://github.com/skyctl-space/skyctl-os/issues).
 
+## How big a card or drive
+
+**At least 32 GB** for a Raspberry Pi (SkyCtl Imager refuses a smaller one). The system partition is **12 GiB**:
+the image keeps a 6 GiB root so that the download and the write stay short, and the first boot grows it to
+12 GiB (Nightbase's `nightbase-data`, see [its data-partition notes](https://github.com/skyctl-space/nightbase/blob/main/docs/data-partition.md));
+your recordings and the rest of the card go on the data partition, `/srv/data`. On a fresh
+v0.1.0-beta.7 install the 6 GiB root was 3.7 GB used (66%) before any update
+([#28](https://github.com/skyctl-space/skyctl-os/issues/28)). A release built on the Nightbase that has this change has it; the layer itself needs no
+change (it takes the root partition by its place in the manifest).
+
 ## The layer step
 
 ```sh
