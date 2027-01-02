@@ -2,9 +2,13 @@
 
 SkyCtl on top of [Nightbase](https://github.com/skyctl-space/nightbase): the ready-to-use system image.
 
-> **Early.** The one thing here is the layer step for Nightbase's `rpi` flavour (the ASIAIR Plus
-> CM4 and a plain Raspberry Pi 4 / 5). It has **never been booted on any hardware**, and no image
-> is published.
+> **Beta (v0.1.0-beta.7).** The layer step for Nightbase's `rpi` flavour (the ASIAIR Plus CM4 and
+> a plain Raspberry Pi 4 / 5) publishes a bundle per box with each
+> [release](https://github.com/skyctl-space/skyctl-os/releases). Write it with
+> [SkyCtl Imager](https://github.com/skyctl-space/skyctl-imager). It has booted on a real
+> ASIAIR Plus (CM4) (see the field test below) and answers on the network; a plain
+> Raspberry Pi 4 or 5 has **not** been booted yet. What is still open is in the
+> `hardware-verification` [issues](https://github.com/skyctl-space/skyctl-os/issues).
 
 ## The layer step
 
