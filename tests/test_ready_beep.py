@@ -29,6 +29,9 @@ class ReadyBeep(unittest.TestCase):
         self.assertIn("/api/status", text)
         self.assertIn("is-active --quiet skyctl.service", text)
 
+    def test_the_unit_does_not_hold_up_the_boot(self):
+        self.assertRegex(open(UNIT).read(), r"(?m)^Type=exec")
+
     def test_the_image_build_enables_the_unit_and_checks_the_mask(self):
         text = open(os.path.join(ROOT, "in-container.sh")).read()
         self.assertIn("systemctl enable skyctl-ready-beep.service", text)
@@ -46,7 +49,7 @@ class ReadyBeep(unittest.TestCase):
             os.chmod(p, 0o755)
 
         stub("systemctl", "exit 0\n")
-        stub("curl", "exit 0\n")
+        stub("curl", "echo 200\n")
         stub("sleep", "exit 0\n")
         stub("nightbase-beep", 'echo "$@" >> %s\n' % log)
         # the script's BEEP path is fixed, so run a copy that points at the stub
@@ -58,7 +61,14 @@ class ReadyBeep(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertEqual(open(log).read().split(), ["ready"])
         # SkyCtl never answers: no beep, still success
-        stub("curl", "exit 1\n")
+        # a password is set: /api/status answers 401, and that still means SkyCtl is up
+        stub("curl", "echo 401\n")
+        os.remove(log)
+        r = subprocess.run(["sh", copy], env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(open(log).read().split(), ["ready"])
+        # curl cannot connect (it prints 000 and fails): no beep, still success
+        stub("curl", "echo 000\nexit 7\n")
         os.remove(log)
         r = subprocess.run(["sh", copy], env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0)
